@@ -1,0 +1,4 @@
+"""Gedeelde modelconstanten."""
+
+BLOCKED_PROBABILITY_THRESHOLD = 0.5
+SKILL_WASTE_PENALTY = 0.0
