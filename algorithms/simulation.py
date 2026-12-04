@@ -1,12 +1,13 @@
+from bisect import bisect_right
 from dataclasses import dataclass
 import math
-from bisect import bisect_right
-from typing import Iterable
+from typing import Literal
 
 from input_data.incident import Incident
 from input_data.incident_source import CsvIncidentSource, IncidentSource
 from input_data.scenario_data import ScenarioData
-from .allocation import Assignment, CspAllocator, ResponderState
+from .allocation import Assignment, CspAllocator, GreedyAllocator, ResponderState
+from .constants import SKILL_WASTE_PENALTY
 from .routing import RouteResult, astar, build_road_cost_model
 
 
@@ -26,6 +27,10 @@ class Simulator:
         *,
         time_step: float = 1.0,
         horizon: float | None = None,
+        allocator: Literal["csp", "greedy"] = "csp",
+        enforce_skills: bool = True,
+        enforce_shifts: bool = True,
+        skill_waste_penalty: float = SKILL_WASTE_PENALTY,
         traffic_enabled: bool = True,
         blocked_penalty: float = 10_000.0,
         use_map_status: bool = False,
@@ -33,6 +38,10 @@ class Simulator:
         """Poll een incidentbron en plan uitsluitend met reeds vrijgegeven calls."""
         if not math.isfinite(time_step) or time_step <= 0:
             raise ValueError("time_step must be finite and positive")
+        if allocator not in ("csp", "greedy"):
+            raise ValueError("allocator must be 'csp' or 'greedy'")
+        if not math.isfinite(skill_waste_penalty) or skill_waste_penalty < 0:
+            raise ValueError("skill_waste_penalty must be finite and nonnegative")
         source = (
             CsvIncidentSource(scenario.incidents)
             if incident_source is None
@@ -81,7 +90,7 @@ class Simulator:
         now = 0.0
         while True:
             new_incidents = source.release_until(now)
-            is_shift_start = now in shift_starts
+            is_shift_start = enforce_shifts and now in shift_starts
             for incident in new_incidents:
                 released[incident.incident_id] = incident
                 pending[incident.incident_id] = incident
@@ -91,12 +100,25 @@ class Simulator:
                 if incident.deadline >= now
             }
             if new_incidents or is_shift_start:
-                batch = CspAllocator().allocate(
-                    pending.values(),
-                    states.values(),
-                    find_route,
-                    now,
-                )
+                if allocator == "csp":
+                    batch = CspAllocator().allocate(
+                        pending.values(),
+                        states.values(),
+                        find_route,
+                        now,
+                        enforce_skills=enforce_skills,
+                        enforce_shifts=enforce_shifts,
+                        skill_waste_penalty=skill_waste_penalty,
+                    )
+                else:
+                    batch = GreedyAllocator().allocate(
+                        pending.values(),
+                        states.values(),
+                        find_route,
+                        now,
+                        enforce_skills=enforce_skills,
+                        enforce_shifts=enforce_shifts,
+                    )
                 for assignment in batch:
                     assigned.append(assignment)
                     assigned_ids.add(assignment.incident.incident_id)
@@ -109,9 +131,10 @@ class Simulator:
             if now >= end_time:
                 break
             next_time = min(now + time_step, end_time)
-            next_shift_index = bisect_right(shift_starts, now)
-            if next_shift_index < len(shift_starts):
-                next_time = min(next_time, shift_starts[next_shift_index])
+            if enforce_shifts:
+                next_shift_index = bisect_right(shift_starts, now)
+                if next_shift_index < len(shift_starts):
+                    next_time = min(next_time, shift_starts[next_shift_index])
             now = next_time
         return SimulationResult(
             assignments=tuple(assigned),

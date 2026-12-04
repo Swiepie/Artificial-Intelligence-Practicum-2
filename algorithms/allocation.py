@@ -43,12 +43,22 @@ class GreedyAllocator:
         states: Iterable[ResponderState],
         route_finder: RouteFinder,
         now: float,
+        *,
+        enforce_skills: bool = True,
+        enforce_shifts: bool = True,
     ) -> tuple[Assignment, ...]:
         """Wijs incidenten op volgorde van prioriteit hebberig toe."""
         available = list(states)
         assignments: list[Assignment] = []
         for incident in sorted(incidents, key=self._incident_order):
-            candidates = self._candidates(incident, available, route_finder, now)
+            candidates = self._candidates(
+                incident,
+                available,
+                route_finder,
+                now,
+                enforce_skills=enforce_skills,
+                enforce_shifts=enforce_shifts,
+            )
             if not candidates:
                 continue
             assignment = min(candidates, key=lambda item: item.arrival_time)
@@ -74,15 +84,25 @@ class GreedyAllocator:
         states: Iterable[ResponderState],
         route_finder: RouteFinder,
         now: float,
+        *,
+        enforce_skills: bool = True,
+        enforce_shifts: bool = True,
     ) -> list[Assignment]:
         """Bouw alle haalbare responder-incidentcombinaties op."""
         candidates = []
         for state in states:
             responder = state.responder
-            if not responder.has_skills(incident.required_skills):
+            required_skills = (
+                incident.required_skills
+                if enforce_skills
+                else frozenset({incident.required_capability})
+            )
+            if not responder.has_skills(required_skills):
                 continue
             t0 = max(now, incident.timestamp, state.available_at)
-            if not any(end > t0 for _, end in responder.shifts):
+            if enforce_shifts and not any(
+                end > t0 for _, end in responder.shifts
+            ):
                 continue
             route = route_finder(state.location, incident.location)
             if not route.reachable:
@@ -94,11 +114,14 @@ class GreedyAllocator:
             )
             if not math.isfinite(travel_time) or travel_time < 0:
                 continue
-            start = responder.earliest_fit(
-                t0, travel_time + incident.time_required
-            )
-            if start is None:
-                continue
+            if enforce_shifts:
+                start = responder.earliest_fit(
+                    t0, travel_time + incident.time_required
+                )
+                if start is None:
+                    continue
+            else:
+                start = t0
             arrival = start + travel_time
             if arrival <= incident.deadline:
                 candidates.append(
@@ -124,13 +147,24 @@ class CspAllocator:
         states: Iterable[ResponderState],
         route_finder: RouteFinder,
         now: float,
+        *,
+        enforce_skills: bool = True,
+        enforce_shifts: bool = True,
+        skill_waste_penalty: float = SKILL_WASTE_PENALTY,
     ) -> tuple[Assignment, ...]:
         """Zoek de beste gezamenlijke toewijzing voor de huidige batch."""
+        if not math.isfinite(skill_waste_penalty) or skill_waste_penalty < 0:
+            raise ValueError("skill_waste_penalty must be finite and nonnegative")
         incidents = tuple(sorted(incidents, key=GreedyAllocator._incident_order))
         states = tuple(states)
         options = {
             incident.incident_id: GreedyAllocator._candidates(
-                incident, states, route_finder, now
+                incident,
+                states,
+                route_finder,
+                now,
+                enforce_skills=enforce_skills,
+                enforce_shifts=enforce_shifts,
             )
             for incident in incidents
         }
@@ -171,7 +205,7 @@ class CspAllocator:
                     selected,
                     cost
                     + priority_weight[incident.priority] * candidate.response_time
-                    + SKILL_WASTE_PENALTY
+                    + skill_waste_penalty
                     * len(
                         candidate.responder.capabilities
                         - incident.required_skills

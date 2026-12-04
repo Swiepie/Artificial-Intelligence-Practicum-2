@@ -47,9 +47,42 @@ def test_responder_shift_boundaries_and_earliest_fit():
     responder = _responder()
     assert responder.on_duty(0)
     assert not responder.on_duty(3600)
+    assert responder.earliest_fit(3600, 1) == 10800
     assert responder.earliest_fit(3000, 1400) == 10800
     assert responder.earliest_fit(3000, 500) == 3000
     assert not _responder(shifts=()).on_duty(0)
+
+
+def test_r4_cannot_make_deadline_in_the_r4_example():
+    responder = _responder("R4", capabilities=("Rescue",))
+    state = ResponderState(responder, "base", 0)
+    incident = _incident(timestamp=3000, deadline=4138)
+    route = lambda start, goal: RouteResult((start, goal), 400, True, 400)
+
+    assert responder.earliest_fit(3000, 1400) == 10800
+    assert not CspAllocator().allocate((incident,), (state,), route, now=3000)
+
+
+def test_incident_waits_for_next_shift_when_responder_is_off_duty_now():
+    responder = _responder(
+        "R4",
+        capabilities=("Rescue", "First aid"),
+    )
+    state = ResponderState(responder, "base", 4000)
+    incident = _incident(
+        skills="Rescue;First aid",
+        timestamp=4000,
+        deadline=12_000,
+    )
+    route = lambda start, goal: RouteResult((start, goal), 400, True, 400)
+
+    assert not responder.on_duty(4000)
+    assignment = CspAllocator().allocate(
+        (incident,), (state,), route, now=4000
+    )[0]
+    assert assignment.start_time == 10800
+    assert responder.on_duty(assignment.start_time)
+    assert assignment.completion_time <= 25200
 
 
 @pytest.mark.parametrize(
@@ -139,9 +172,11 @@ def test_shift_start_triggers_csp_between_poll_steps(monkeypatch, scenario1):
     allocation_times = []
     original_allocate = CspAllocator.allocate
 
-    def record_allocate(allocator, incidents, states, route_finder, now):
+    def record_allocate(allocator, incidents, states, route_finder, now, **kwargs):
         allocation_times.append(now)
-        return original_allocate(allocator, incidents, states, route_finder, now)
+        return original_allocate(
+            allocator, incidents, states, route_finder, now, **kwargs
+        )
 
     monkeypatch.setattr(CspAllocator, "allocate", record_allocate)
     Simulator().run(
@@ -169,6 +204,62 @@ def test_allocator_checks_all_skills_and_future_shift_fit():
 
     impossible = _incident(skills="Rescue;First aid", deadline=4138)
     assert not CspAllocator().allocate((impossible,), (state,), route, 3000)
+
+
+def test_two_skill_incident_is_assigned_only_to_responder_with_both_skills():
+    incapable = ResponderState(
+        _responder("R1", capabilities=("Rescue",), shifts=((0, 20_000),)),
+        "base1",
+        0,
+    )
+    capable = ResponderState(
+        _responder(
+            "R2",
+            capabilities=("Rescue", "First aid"),
+            shifts=((0, 20_000),),
+        ),
+        "base2",
+        0,
+    )
+    incident = _incident(skills="Rescue;First aid", deadline=12_000)
+    route = lambda start, goal: RouteResult((start, goal), 400, True, 400)
+
+    assignments = CspAllocator().allocate(
+        (incident,), (incapable, capable), route, now=3000
+    )
+    assert len(assignments) == 1
+    assert assignments[0].responder.responder_id == "R2"
+    assert assignments[0].responder.has_skills(incident.required_skills)
+
+
+def test_zero_skill_waste_penalty_keeps_old_fastest_responder_choice(monkeypatch):
+    import algorithms.allocation as allocation_module
+
+    monkeypatch.setattr(allocation_module, "SKILL_WASTE_PENALTY", 0.0)
+    fastest_with_extra_skills = ResponderState(
+        _responder(
+            "R1",
+            capabilities=("Rescue", "First aid", "CPR"),
+            shifts=((0, 20_000),),
+        ),
+        "base1",
+        0,
+    )
+    slower_with_exact_skills = ResponderState(
+        _responder("R2", capabilities=("Rescue",), shifts=((0, 20_000),)),
+        "base2",
+        0,
+    )
+    incident = _incident(timestamp=0, deadline=100)
+
+    def route(start, goal):
+        travel_time = {"base1": 5, "base2": 10}[start]
+        return RouteResult((start, goal), travel_time, True, travel_time)
+
+    assignment = CspAllocator().allocate(
+        (incident,), (fastest_with_extra_skills, slower_with_exact_skills), route, 0
+    )[0]
+    assert assignment.responder.responder_id == "R1"
 
 
 def test_csp_cost_is_no_higher_than_greedy_when_skill_penalty_is_zero():
@@ -238,6 +329,42 @@ def test_csv_and_generator_sources_reproduce_quickstart_incidents():
         (item.incident_id, item.timestamp, item.deadline, item.required_skills)
         for item in generated_incidents
     ]
+
+
+def test_csv_replay_and_generator_produce_same_plan():
+    quickstart = (
+        ROOT
+        / "Assignment_2"
+        / "Assignment_2_Emergency_Response"
+        / "Quickstart"
+        / "Scenario1"
+    )
+    scenario = ScenarioLoader().load(quickstart)
+    csv_result = Simulator().run(
+        scenario,
+        CsvIncidentSource(scenario.incidents),
+        time_step=60,
+    )
+    generator_result = Simulator().run(
+        scenario,
+        GeneratorIncidentSource(seed=42, split="training", day=0),
+        time_step=60,
+    )
+
+    def plan(result):
+        return [
+            (
+                item.incident.incident_id,
+                item.responder.responder_id,
+                item.route.path,
+                item.start_time,
+                item.arrival_time,
+                item.completion_time,
+            )
+            for item in result.assignments
+        ]
+
+    assert plan(csv_result) == plan(generator_result)
 
 
 def test_quickstart_day_plan_passes_both_validators(tmp_path):

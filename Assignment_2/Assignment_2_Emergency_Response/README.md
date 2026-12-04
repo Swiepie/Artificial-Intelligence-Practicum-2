@@ -79,4 +79,29 @@ python run.py "Assignment_2/Assignment_2_Emergency_Response/Quickstart/Scenario1
 The planner reads `incidents.csv` and `shifts.csv` from that directory. Its
 plan is checked against those same CSV inputs by both validators.
 
+## Run staged baseline experiments
+
+From the repository root, reproduce the staged ablation on the 24 validation
+days described above:
+
+```sh
+python baseline_experiments.py --days 24 --seed 42 --time-step 1
+```
+
+The script creates the requested validation days in a temporary directory, so
+it does not overwrite Quickstart or existing scenarios. It compares the legacy
+single-skill/no-shift baseline, then adds multi-skill matching and shifts,
+compares greedy with CSP, and compares CSP with zero versus positive
+skill-waste penalty. Results are saved in
+`results/baseline_experiments.md`; response-time mean and population standard
+deviation are reported per priority across assigned incidents, alongside
+priority coverage. Use `--days 1` for a quick smoke run or choose another
+`--output` path to preserve a previous report.
+The default positive skill-waste penalty is `lambda=1000` (the cost term is
+added to priority-weighted response time); pass `--positive-penalty` to use
+another positive value.
+For long runs, pass `--checkpoint <path>`; if interrupted, use the same
+arguments with `--resume --checkpoint <path>` to continue from the last
+completed day and variant.
+
 For either learning option, build decision-time inputs from public information and incidents released so far. A historical training day can supply a later outcome as a prediction target. At the prediction time, the inputs must still be available to the planner. Keep seeds, scenario identifiers, hidden generator state and future incident rows out of model inputs.
