@@ -1,0 +1,176 @@
+"""Tests voor de reservatiestraf, de CSP-integratie en de voorspellers."""
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from algorithms.allocation import CspAllocator, ResponderState
+from algorithms.reservation import build_reservation_cost
+from algorithms.routing import RouteResult
+from algorithms.simulation import Simulator
+from input_data.incident import Incident, IncidentPriority
+from input_data.responder import Availability, Responder, ResponderType
+
+
+def responder(rid, skills, shifts=((0.0, 100000.0),)):
+    return Responder(rid, ResponderType.AMBULANCE, "N0", frozenset(skills),
+                     Availability.AVAILABLE, 0.0, tuple(shifts))
+
+
+def state(r, available_at=0.0, location="N0"):
+    return ResponderState(responder=r, location=location, available_at=available_at)
+
+
+def incident(iid, priority, skills="First aid", timestamp=100.0, deadline=5000.0):
+    return Incident(iid, "X", priority, deadline, skills, timestamp, 600.0)
+
+
+SKILLS = ("First aid", "Life support")
+PROBS = (0.1, 0.8)
+
+
+def test_penalty_only_for_last_free_holder():
+    a = responder("A", {"First aid", "Life support"})
+    b = responder("B", {"First aid"})
+    c = responder("C", {"Life support"})
+    low = incident("L", IncidentPriority.LOW)
+    cost = build_reservation_cost(100.0, [state(a), state(b), state(c, 5000.0)], SKILLS, PROBS, 1000.0)
+    assert cost(low, a) == pytest.approx(800.0)  # enige vrije Life support-houder
+    assert cost(low, b) == 0.0
+    assert cost(low, c) == 0.0  # bezet: houdt nu niets vrij
+    # Tweede vrije houder: A is niet meer de laatste
+    d = responder("D", {"Life support"})
+    cost = build_reservation_cost(100.0, [state(a), state(b), state(d)], SKILLS, PROBS, 1000.0)
+    assert cost(low, a) == 0.0
+    # Incident dat Life support zelf nodig heeft: geen straf voor die skill
+    needs_ls = incident("N", IncidentPriority.LOW, "First aid;Life support")
+    cost = build_reservation_cost(100.0, [state(a), state(b)], SKILLS, PROBS, 1000.0)
+    assert cost(needs_ls, a) == 0.0
+    # Buiten de dienst telt een responder niet als vrije houder
+    short = responder("S", {"First aid", "Life support"}, ((0.0, 50.0),))
+    cost = build_reservation_cost(100.0, [state(short)], SKILLS, PROBS, 1000.0)
+    assert cost(low, short) == 0.0
+
+
+def _stub_routes(from_location, to_location):
+    return RouteResult(path=(from_location, to_location),
+                       cost=100.0 if from_location == "a" else 300.0)
+
+
+def _allocate(priority, with_reservation):
+    a = responder("A", {"First aid", "Life support"})
+    b = responder("B", {"First aid"})
+    states = [state(a, location="a"), state(b, location="b")]
+    inc = incident("I", priority)
+    reservation = (
+        build_reservation_cost(100.0, states, SKILLS, PROBS, 1000.0) if with_reservation else None
+    )
+    result = CspAllocator().allocate([inc], states, _stub_routes, 100.0, reservation_cost=reservation)
+    assert len(result) == 1
+    return result[0].responder.responder_id
+
+
+def test_reservation_changes_choice_for_low_but_not_for_critical():
+    assert _allocate(IncidentPriority.LOW, False) == "A"  # snelste, 100 s tegen 300 s
+    assert _allocate(IncidentPriority.LOW, True) == "B"  # 100 + 800 > 300
+    assert _allocate(IncidentPriority.CRITICAL, True) == "A"  # 1000*200 >> 800
+
+
+def test_negative_reservation_cost_is_rejected():
+    a = responder("A", {"First aid"})
+    with pytest.raises(ValueError):
+        CspAllocator().allocate([incident("I", IncidentPriority.LOW)], [state(a)],
+                                _stub_routes, 100.0, reservation_cost=lambda i, r: -1.0)
+
+
+# ---------------------------------------------------------------------------
+# Simulator
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def scenario(tmp_path_factory):
+    from Assignment_2.Assignment_2_Emergency_Response.incident_generator import write_scenario
+    from input_data.scenario_loader import ScenarioLoader
+
+    directory = tmp_path_factory.mktemp("s") / "S"
+    write_scenario(directory, seed=42, day=0, split="validation", demand_scale=1.0)
+    return ScenarioLoader().load(directory)
+
+
+def source():
+    from input_data.incident_source import GeneratorIncidentSource
+
+    return GeneratorIncidentSource(seed=42, split="validation", day=0, demand_scale=1.0)
+
+
+class RecordingForecaster:
+    skills = ("First aid", "Life support")
+
+    def __init__(self, p):
+        self.p, self.calls = p, []
+
+    def predict(self, now, released):
+        released = list(released)
+        self.calls.append((now, [i.timestamp for i in released]))
+        return np.array([self.p, self.p])
+
+
+def signature(result):
+    return sorted((a.incident.incident_id, a.responder.responder_id, round(a.start_time, 3))
+                  for a in result.assignments)
+
+
+def test_weight_zero_or_no_forecaster_equals_baseline(scenario):
+    base = Simulator().run(scenario, source(), horizon=3000.0)
+    zero = Simulator().run(scenario, source(), horizon=3000.0,
+                           forecaster=RecordingForecaster(0.9), reservation_weight=0.0)
+    none = Simulator().run(scenario, source(), horizon=3000.0, reservation_weight=5000.0)
+    assert len(base.assignments) > 0
+    assert signature(base) == signature(zero) == signature(none)
+
+
+def test_forecaster_sees_only_released_incidents(scenario):
+    forecaster = RecordingForecaster(0.5)
+    Simulator().run(scenario, source(), horizon=3000.0, forecaster=forecaster,
+                    reservation_weight=1000.0)
+    assert forecaster.calls
+    for now, timestamps in forecaster.calls:
+        assert all(t <= now for t in timestamps)
+
+
+def test_reservation_requires_csp(scenario):
+    with pytest.raises(ValueError):
+        Simulator().run(scenario, source(), horizon=100.0, allocator="greedy",
+                        forecaster=RecordingForecaster(0.5), reservation_weight=1.0)
+
+
+def test_mlp_forecaster_matches_batch_features(tmp_path):
+    from Assignment_2.Assignment_2_Emergency_Response.incident_generator import generate_incidents
+    from learning.demand_features import (arrival_from_row, build_day, load_roster, skills_of,
+                                          DemandSpec)
+    from learning.forecasters import BlockRateForecaster, MLPForecaster
+    from learning.train_demand import main as train_main
+
+    train_main(["--train-days", "4", "--dev-days", "1", "--val-days", "1", "--hidden", "4",
+                "--epochs", "2", "--out", str(tmp_path / "m"), "--report", str(tmp_path / "r.md")])
+    forecaster = MLPForecaster.load(tmp_path / "m")
+    rows = generate_incidents(seed=42, day=5, split="validation")
+    incidents = [Incident(r["incident_id"], r["location"], IncidentPriority(r["priority"]),
+                          float(r["deadline"]), r["required_capability"], float(r["timestamp"]),
+                          float(r["time_required"])) for r in rows]
+    roster = load_roster()
+    skills = skills_of(roster)
+    spec = DemandSpec()
+    times, X, Y = build_day([arrival_from_row(r) for r in rows], roster, skills, spec)
+    for i in (0, 10, 100, 300, 500, 700):
+        t = float(times[i])
+        online = forecaster.predict(t, [x for x in incidents if x.timestamp <= t])
+        mean, std = np.asarray(forecaster.mean), np.asarray(forecaster.std)
+        batch = forecaster.model.predict_proba(((X[i] - mean) / std)[None, :])[0]
+        assert np.allclose(online, batch, atol=1e-6)
+    block = BlockRateForecaster.fit(X, Y, skills, spec)
+    block.save(tmp_path / "b")
+    assert np.allclose(BlockRateForecaster.load(tmp_path / "b").predict(100.0, []),
+                       block.predict(100.0, []))
