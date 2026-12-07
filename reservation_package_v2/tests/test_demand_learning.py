@@ -6,8 +6,8 @@ import pytest
 from Assignment_2.Assignment_2_Emergency_Response.incident_generator import (
     generate_incidents,
 )
-from learning.baselines import BlockRate, ConstantRate
-from learning.demand_features import (
+from reservation_package_v2.learning.baselines import BlockRate, ConstantRate
+from reservation_package_v2.learning.demand_features import (
     Arrival,
     DemandSpec,
     RosterEntry,
@@ -20,9 +20,9 @@ from learning.demand_features import (
     load_roster,
     skills_of,
 )
-from learning.metrics import auc
-from learning.numpy_mlp import MLP, fit
-from learning.train_demand import main as train_main
+from reservation_package_v2.learning.metrics import auc
+from reservation_package_v2.learning.numpy_mlp import MLP, fit
+from reservation_package_v2.learning.train_demand import main as train_main
 
 
 @pytest.fixture(scope="module")

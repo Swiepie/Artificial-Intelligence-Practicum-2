@@ -9,8 +9,12 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from learning.numpy_mlp import MLP  # noqa: E402
-from learning.torch_backend import build_net, load_numpy_into_torch, train_torch  # noqa: E402
+from reservation_package_v2.learning.numpy_mlp import MLP  # noqa: E402
+from reservation_package_v2.learning.torch_backend import (  # noqa: E402
+    build_net,
+    load_numpy_into_torch,
+    train_torch,
+)
 
 
 def _data():

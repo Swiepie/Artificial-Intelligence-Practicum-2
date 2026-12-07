@@ -56,7 +56,7 @@ def _init_worker(seed, scale, model_dir, out_dir, horizon):
 
 
 def _run_task(task):
-    from algorithms.simulation import Simulator
+    from reservation_package_v2.algorithms.simulation import Simulator
     from input_data.incident_source import GeneratorIncidentSource
 
     kind, rho, split, day, seed = task

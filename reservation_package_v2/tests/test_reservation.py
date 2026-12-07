@@ -5,10 +5,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from algorithms.allocation import CspAllocator, ResponderState
-from algorithms.reservation import build_reservation_cost
-from algorithms.routing import RouteResult
-from algorithms.simulation import Simulator
+from reservation_package_v2.algorithms.allocation import CspAllocator, ResponderState
+from reservation_package_v2.algorithms.reservation import build_reservation_cost
+from reservation_package_v2.algorithms.routing import RouteResult
+from reservation_package_v2.algorithms.simulation import Simulator
 from input_data.incident import Incident, IncidentPriority
 from input_data.responder import Availability, Responder, ResponderType
 
@@ -148,10 +148,11 @@ def test_reservation_requires_csp(scenario):
 
 def test_mlp_forecaster_matches_batch_features(tmp_path):
     from Assignment_2.Assignment_2_Emergency_Response.incident_generator import generate_incidents
-    from learning.demand_features import (arrival_from_row, build_day, load_roster, skills_of,
-                                          DemandSpec)
-    from learning.forecasters import BlockRateForecaster, MLPForecaster
-    from learning.train_demand import main as train_main
+    from reservation_package_v2.learning.demand_features import (
+        arrival_from_row, build_day, load_roster, skills_of, DemandSpec
+    )
+    from reservation_package_v2.learning.forecasters import BlockRateForecaster, MLPForecaster
+    from reservation_package_v2.learning.train_demand import main as train_main
 
     train_main(["--train-days", "4", "--dev-days", "1", "--val-days", "1", "--hidden", "4",
                 "--epochs", "2", "--out", str(tmp_path / "m"), "--report", str(tmp_path / "r.md")])
@@ -177,7 +178,7 @@ def test_mlp_forecaster_matches_batch_features(tmp_path):
 
 
 def test_control_forecasters():
-    from learning.forecasters import ConstantRateForecaster, OnesForecaster
+    from reservation_package_v2.learning.forecasters import ConstantRateForecaster, OnesForecaster
 
     Y = np.array([[1.0, 0.0], [1.0, 1.0], [0.0, 0.0], [1.0, 0.0]])
     constant = ConstantRateForecaster.fit(Y, ("a", "b"))
@@ -187,7 +188,7 @@ def test_control_forecasters():
 
 def test_old_results_without_seed_count_as_seed_42(tmp_path):
     import json
-    from learning.compare_policies import _load
+    from reservation_package_v2.learning.compare_policies import _load
 
     path = tmp_path / "results.jsonl"
     path.write_text(json.dumps({"kind": "baseline", "rho": 0.0, "split": "validation", "day": 3,
@@ -196,7 +197,7 @@ def test_old_results_without_seed_count_as_seed_42(tmp_path):
 
 
 def test_pairing_and_sign_test():
-    from learning.compare_policies import paired, sign_test_p, day_score
+    from reservation_package_v2.learning.compare_policies import paired, sign_test_p, day_score
 
     stats = lambda handled: {"Critical": [handled, 10, 0.0], "High": [0, 0, 0.0],
                              "Medium": [0, 0, 0.0], "Low": [0, 0, 0.0]}
@@ -211,8 +212,8 @@ def test_pairing_and_sign_test():
 
 
 def test_compare_policies_pipeline_smoke(tmp_path):
-    from learning.compare_policies import main as compare_main
-    from learning.train_demand import main as train_main
+    from reservation_package_v2.learning.compare_policies import main as compare_main
+    from reservation_package_v2.learning.train_demand import main as train_main
 
     train_main(["--train-days", "4", "--dev-days", "1", "--val-days", "1", "--hidden", "4",
                 "--epochs", "2", "--out", str(tmp_path / "m"), "--report", str(tmp_path / "r.md")])
