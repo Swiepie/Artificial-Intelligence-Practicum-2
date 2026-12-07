@@ -224,8 +224,8 @@
     "batch": 256,
     "patience": 8,
     "backend": "numpy",
-    "out": "models/demand_h900",
-    "report": "results/demand_classifier.md"
+    "out": "reservation_package_v2\\models\\demand_h900",
+    "report": "reservation_package_v2\\results\\demand_classifier.md"
   },
   "fit_days": [
     0,
@@ -245,7 +245,7 @@
     "val": 17280
   },
   "versions": {
-    "numpy": "2.5.4",
-    "python": "3.12.3"
+    "numpy": "2.5.5",
+    "python": "3.14.3"
   }
 }

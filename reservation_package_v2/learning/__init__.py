@@ -4,7 +4,10 @@ from pathlib import Path
 import sys
 
 
-# De simulatorpackage staat naast demand_classifier in deze repository.
+_package_root = str(Path(__file__).resolve().parents[1])
+if _package_root not in sys.path:
+    sys.path.insert(0, _package_root)
+
 _repository_root = str(Path(__file__).resolve().parents[2])
 if _repository_root not in sys.path:
     sys.path.append(_repository_root)

@@ -77,3 +77,40 @@ class MLPForecaster:
         arrivals = [arrival_from_incident(i) for i in released]
         x = feature_vector(now, arrivals, self.roster, self.skills, self.spec)
         return self.model.predict_proba(((x - self.mean) / self.std)[None, :])[0]
+
+
+class ConstantRateForecaster:
+    """Controle: tijdsonafhankelijke basiskans per skill (fit-dagen)."""
+
+    def __init__(self, rates, skills):
+        self.rates, self.skills = np.asarray(rates, dtype=float), tuple(skills)
+
+    @classmethod
+    def fit(cls, Y, skills):
+        return cls(Y.mean(axis=0), skills)
+
+    def predict(self, now, released):
+        return self.rates
+
+    def save(self, directory) -> None:
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        np.save(directory / "rates.npy", self.rates)
+        (directory / "skills.json").write_text(json.dumps(list(self.skills)), encoding="utf-8")
+
+    @classmethod
+    def load(cls, directory):
+        directory = Path(directory)
+        return cls(np.load(directory / "rates.npy"),
+                   json.loads((directory / "skills.json").read_text(encoding="utf-8")))
+
+
+class OnesForecaster:
+    """Controle: p = 1 voor elke skill. De straf is dan een vaste regel
+    ('houd de laatste vrije houder van een skill vrij') zonder voorspelling."""
+
+    def __init__(self, skills):
+        self.skills = tuple(skills)
+
+    def predict(self, now, released):
+        return np.ones(len(self.skills))

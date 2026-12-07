@@ -174,3 +174,55 @@ def test_mlp_forecaster_matches_batch_features(tmp_path):
     block.save(tmp_path / "b")
     assert np.allclose(BlockRateForecaster.load(tmp_path / "b").predict(100.0, []),
                        block.predict(100.0, []))
+
+
+def test_control_forecasters():
+    from learning.forecasters import ConstantRateForecaster, OnesForecaster
+
+    Y = np.array([[1.0, 0.0], [1.0, 1.0], [0.0, 0.0], [1.0, 0.0]])
+    constant = ConstantRateForecaster.fit(Y, ("a", "b"))
+    assert constant.predict(123.0, []).tolist() == [0.75, 0.25]
+    assert OnesForecaster(("a", "b")).predict(5.0, []).tolist() == [1.0, 1.0]
+
+
+def test_old_results_without_seed_count_as_seed_42(tmp_path):
+    import json
+    from learning.compare_policies import _load
+
+    path = tmp_path / "results.jsonl"
+    path.write_text(json.dumps({"kind": "baseline", "rho": 0.0, "split": "validation", "day": 3,
+                                "stats": {}}) + "\n", encoding="utf-8")
+    assert ("baseline", 0.0, "validation", 3, 42) in _load(path)
+
+
+def test_pairing_and_sign_test():
+    from learning.compare_policies import paired, sign_test_p, day_score
+
+    stats = lambda handled: {"Critical": [handled, 10, 0.0], "High": [0, 0, 0.0],
+                             "Medium": [0, 0, 0.0], "Low": [0, 0, 0.0]}
+    done = {}
+    for day, (a, b) in enumerate([(5, 6), (5, 7), (5, 5), (5, 4)]):
+        done[("baseline", 0.0, "validation", day, 7)] = {"stats": stats(a)}
+        done[("x", 1.0, "validation", day, 7)] = {"stats": stats(b)}
+    m, se, up, down, eq, n = paired(done, ("baseline", 0.0), ("x", 1.0), "validation",
+                                    [(7, d) for d in range(4)], day_score)
+    assert (up, down, eq, n) == (2, 1, 1, 4) and m == pytest.approx(0.05)
+    assert sign_test_p(15, 4) == pytest.approx(0.0192, abs=1e-3)  # zelfde getal als in het gesprek
+
+
+def test_compare_policies_pipeline_smoke(tmp_path):
+    from learning.compare_policies import main as compare_main
+    from learning.train_demand import main as train_main
+
+    train_main(["--train-days", "4", "--dev-days", "1", "--val-days", "1", "--hidden", "4",
+                "--epochs", "2", "--out", str(tmp_path / "m"), "--report", str(tmp_path / "r.md")])
+    argv = ["--model-dir", str(tmp_path / "m"), "--out", str(tmp_path / "o"), "--train-days", "4",
+            "--dev-days", "1", "--rhos", "100000", "300000", "--max-dev-days", "1",
+            "--max-val-days", "1", "--eval-seeds", "1", "2", "--eval-days", "1", "--horizon", "1500"]
+    compare_main(argv)
+    report = (tmp_path / "o" / "report.md").read_text(encoding="utf-8")
+    assert "Extra seeds" in report and "ones" in report and "const" in report
+    lines = (tmp_path / "o" / "results.jsonl").read_text(encoding="utf-8").splitlines()
+    n_first = len(lines)
+    compare_main(argv)  # hervatten: er mag niets bijkomen
+    assert len((tmp_path / "o" / "results.jsonl").read_text(encoding="utf-8").splitlines()) == n_first
