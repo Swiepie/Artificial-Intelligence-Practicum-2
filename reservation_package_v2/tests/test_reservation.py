@@ -77,6 +77,24 @@ def test_reservation_changes_choice_for_low_but_not_for_critical():
     assert _allocate(IncidentPriority.CRITICAL, True) == "A"  # 1000*200 >> 800
 
 
+def test_priority_weights_change_reservation_tradeoff():
+    a = responder("A", {"First aid", "Life support"})
+    b = responder("B", {"First aid"})
+    states = [state(a, location="a"), state(b, location="b")]
+    inc = incident("I", IncidentPriority.CRITICAL)
+    reservation = build_reservation_cost(100.0, states, SKILLS, PROBS, 1000.0)
+
+    default = CspAllocator().allocate(
+        [inc], states, _stub_routes, 100.0, reservation_cost=reservation
+    )
+    equal = CspAllocator().allocate(
+        [inc], states, _stub_routes, 100.0, reservation_cost=reservation,
+        priority_weights={priority: 1.0 for priority in IncidentPriority},
+    )
+    assert default[0].responder.responder_id == "A"
+    assert equal[0].responder.responder_id == "B"
+
+
 def test_negative_reservation_cost_is_rejected():
     a = responder("A", {"First aid"})
     with pytest.raises(ValueError):

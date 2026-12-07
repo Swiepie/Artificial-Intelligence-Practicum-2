@@ -1,9 +1,9 @@
 from bisect import bisect_right
 from dataclasses import dataclass
 import math
-from typing import Literal
+from typing import Literal, Mapping
 
-from input_data.incident import Incident
+from input_data.incident import Incident, IncidentPriority
 from input_data.incident_source import CsvIncidentSource, IncidentSource
 from input_data.scenario_data import ScenarioData
 from .allocation import Assignment, CspAllocator, GreedyAllocator, ResponderState
@@ -37,6 +37,7 @@ class Simulator:
         use_map_status: bool = False,
         forecaster=None,
         reservation_weight: float = 0.0,
+        priority_weights: Mapping[IncidentPriority, float] | None = None,
     ) -> SimulationResult:
         """Poll een incidentbron en plan uitsluitend met reeds vrijgegeven calls."""
         if not math.isfinite(time_step) or time_step <= 0:
@@ -128,6 +129,7 @@ class Simulator:
                         enforce_shifts=enforce_shifts,
                         skill_waste_penalty=skill_waste_penalty,
                         reservation_cost=reservation_cost,
+                        priority_weights=priority_weights,
                     )
                 else:
                     batch = GreedyAllocator().allocate(

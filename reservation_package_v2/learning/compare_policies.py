@@ -22,10 +22,12 @@ import argparse
 import json
 import math
 import multiprocessing as mp
+import sys
 import tempfile
 from pathlib import Path
 
 import numpy as np
+from input_data.incident import IncidentPriority
 
 PRIORITIES = ("Critical", "High", "Medium", "Low")
 WEIGHTS = {"Critical": 1000.0, "High": 100.0, "Medium": 10.0, "Low": 1.0}
@@ -34,7 +36,7 @@ KINDS = ("block", "mlp", "const", "ones")
 _CTX: dict = {}
 
 
-def _init_worker(seed, scale, model_dir, out_dir, horizon):
+def _init_worker(seed, scale, model_dir, out_dir, horizon, priority_weights):
     from Assignment_2.Assignment_2_Emergency_Response.incident_generator import write_scenario
     from input_data.scenario_loader import ScenarioLoader
     from .forecasters import (BlockRateForecaster, ConstantRateForecaster, MLPForecaster,
@@ -45,7 +47,7 @@ def _init_worker(seed, scale, model_dir, out_dir, horizon):
     scenario = ScenarioLoader().load(directory)  # de stad is voor elke seed dezelfde
     mlp = MLPForecaster.load(model_dir)
     _CTX.update(
-        scale=scale, scenario=scenario, horizon=horizon,
+        scale=scale, scenario=scenario, horizon=horizon, priority_weights=priority_weights,
         forecasters={
             "block": BlockRateForecaster.load(Path(out_dir) / "block"),
             "mlp": mlp,
@@ -62,7 +64,7 @@ def _run_task(task):
     kind, rho, split, day, seed = task
     source = GeneratorIncidentSource(seed=seed, split=split, day=day,
                                      demand_scale=_CTX["scale"])
-    kwargs = {}
+    kwargs = {"priority_weights": _CTX["priority_weights"]}
     if kind != "baseline":
         kwargs = {"forecaster": _CTX["forecasters"][kind], "reservation_weight": rho}
     if _CTX["horizon"] is not None:
@@ -183,6 +185,14 @@ def main(argv=None):
     p.add_argument("--dev-days", type=int, default=16)
     p.add_argument("--val-days", type=int, default=24)
     p.add_argument("--rhos", type=float, nargs="+", default=[20000.0, 100000.0, 300000.0, 1000000.0])
+    p.add_argument(
+        "--priority-weights",
+        type=float,
+        nargs=4,
+        metavar=("CRITICAL", "HIGH", "MEDIUM", "LOW"),
+        default=[1000.0, 100.0, 10.0, 1.0],
+        help="CSP objective weights in Critical/High/Medium/Low order",
+    )
     p.add_argument("--kinds", nargs="+", choices=KINDS, default=list(KINDS))
     p.add_argument("--eval-seeds", type=int, nargs="*", default=list(range(1, 11)))
     p.add_argument("--eval-days", type=int, default=6, help="validatiedagen per extra seed")
@@ -207,7 +217,14 @@ def main(argv=None):
     X, Y, _ = build_split("training", range(n_fit), args.seed, args.demand_scale, roster, skills, spec)
     BlockRateForecaster.fit(X, Y, skills, spec).save(args.out / "block")  # alleen fit-dagen
     ConstantRateForecaster.fit(Y, skills).save(args.out / "const")
-    init_args = (args.seed, args.demand_scale, args.model_dir, args.out, args.horizon)
+    priority_weights = dict(zip(
+        (IncidentPriority.CRITICAL, IncidentPriority.HIGH,
+         IncidentPriority.MEDIUM, IncidentPriority.LOW),
+        args.priority_weights,
+    ))
+    init_args = (
+        args.seed, args.demand_scale, args.model_dir, args.out, args.horizon, priority_weights
+    )
     path = args.out / "results.jsonl"
 
     dev = list(range(n_fit, args.train_days))[: args.max_dev_days]
@@ -264,7 +281,9 @@ def write_report(args, done, dev_units, val_units, seed_units, chosen, variants)
          f"Master-seed {args.seed}. Dev-dagen (rho kiezen): {len(dev_units)}. Validatiedagen: "
          f"{len(val_units)}. Criterium voor rho: gewogen dekking (1000/100/10/1) op de dev-dagen. "
          "Toegewezen betekent: verwachte aankomst voor de deadline. Responstijden zijn alleen "
-         "over toegewezen incidenten. Voorspellers: block = historisch gemiddelde per 30 minuten, "
+         "over toegewezen incidenten. CSP-prioriteitsgewichten (Critical/High/Medium/Low): "
+         f"{'/'.join(f'{weight:g}' for weight in args.priority_weights)}. "
+         "Voorspellers: block = historisch gemiddelde per 30 minuten, "
          "mlp = getrainde MLP, const = basiskans per skill, ones = p = 1 (vaste regel).", "",
          "## Keuze van rho (dev-dagen)", "",
          "| Voorspeller | rho | gewogen dekking | Critical-dekking |", "|---|---|---|---|"]
@@ -306,7 +325,9 @@ def write_report(args, done, dev_units, val_units, seed_units, chosen, variants)
             f"{np.mean(v):+.3f} ± {np.std(v, ddof=1) / math.sqrt(len(v)) if len(v) > 1 else float('nan'):.3f}"
             for v in per_seed.values()) + " |")
     (args.out / "report.md").write_text("\n".join(L) + "\n", encoding="utf-8")
-    print("\n".join(L))
+    text = "\n".join(L)
+    encoding = sys.stdout.encoding or "utf-8"
+    print(text.encode(encoding, errors="backslashreplace").decode(encoding))
 
 
 if __name__ == "__main__":

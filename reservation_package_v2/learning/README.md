@@ -16,6 +16,8 @@ Reproduceerbaar, alle seeds vast (seed 42, init-seed 0).
    val (seed 42), seeds (10 nieuwe generatorseeds, standaard 6 validatiedagen per seed):
    `python -m reservation_package_v2.learning.compare_policies --model-dir reservation_package_v2/models/demand_h900 --workers 4 --out reservation_package_v2/results/reservation_experiment`
    Opties: `--until dev|val|seeds`, `--eval-days 24` (volledige dagen per seed), `--rhos ...`, `--eval-seeds ...`.
+   Pas voor een gevoeligheidsanalyse de CSP-gewichten aan met
+   `--priority-weights CRITICAL HIGH MEDIUM LOW` (standaard `1000 100 10 1`).
 Wat vastligt tijdens de evaluatie: gewichten en normalisatie (`models/.../config.json`), de spec
 (H = 900 s, vensters 5/15 min, blokken 30 min), het blokgemiddelde uit de fit-dagen en de gekozen rho.
 Alleen reeds vrijgegeven incidenten en het openbare rooster gaan de voorspeller in.

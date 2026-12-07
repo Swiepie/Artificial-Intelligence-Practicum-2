@@ -32,6 +32,12 @@ class Assignment:
 
 
 RouteFinder = Callable[[str, str], RouteResult]
+DEFAULT_PRIORITY_WEIGHTS = {
+    IncidentPriority.CRITICAL: 1000.0,
+    IncidentPriority.HIGH: 100.0,
+    IncidentPriority.MEDIUM: 10.0,
+    IncidentPriority.LOW: 1.0,
+}
 
 
 class GreedyAllocator:
@@ -152,6 +158,7 @@ class CspAllocator:
         enforce_shifts: bool = True,
         skill_waste_penalty: float = SKILL_WASTE_PENALTY,
         reservation_cost: Callable[[Incident, Responder], float] | None = None,
+        priority_weights: Mapping[IncidentPriority, float] | None = None,
     ) -> tuple[Assignment, ...]:
         """Zoek de beste gezamenlijke toewijzing voor de huidige batch.
 
@@ -161,6 +168,15 @@ class CspAllocator:
         """
         if not math.isfinite(skill_waste_penalty) or skill_waste_penalty < 0:
             raise ValueError("skill_waste_penalty must be finite and nonnegative")
+        priority_weight = dict(DEFAULT_PRIORITY_WEIGHTS)
+        if priority_weights is not None:
+            if set(priority_weights) != set(DEFAULT_PRIORITY_WEIGHTS):
+                raise ValueError("priority_weights must define every incident priority")
+            priority_weight = {
+                priority: float(weight) for priority, weight in priority_weights.items()
+            }
+            if any(not math.isfinite(weight) or weight <= 0 for weight in priority_weight.values()):
+                raise ValueError("priority weights must be finite and positive")
         incidents = tuple(sorted(incidents, key=GreedyAllocator._incident_order))
         states = tuple(states)
         options = {
@@ -184,13 +200,6 @@ class CspAllocator:
                     reserve[(incident.incident_id, candidate.responder.responder_id)] = value
         best_cost = float("inf")
         best: tuple[Assignment, ...] = ()
-        priority_weight = {
-            IncidentPriority.CRITICAL: 1000.0,
-            IncidentPriority.HIGH: 100.0,
-            IncidentPriority.MEDIUM: 10.0,
-            IncidentPriority.LOW: 1.0,
-        }
-
         def search(
             index: int,
             used: set[str],
