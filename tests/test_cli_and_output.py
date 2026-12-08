@@ -16,6 +16,9 @@ def test_output_dir_optie(tmp_path):
         text=True,
     )
     assert result.returncode == 0, result.stderr
+    assert "CSP demand reservation uses" in result.stdout
+    assert "used " in result.stdout and " responders (" in result.stdout
+    assert "assignments per used responder:" in result.stdout
     assert (tmp_path / "plan.json").exists()
     assert (tmp_path / "statistics.txt").exists()
     assert isinstance(json.loads((tmp_path / "plan.json").read_text()), list)

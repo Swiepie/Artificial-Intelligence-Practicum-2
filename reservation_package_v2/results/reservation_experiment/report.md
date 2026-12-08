@@ -1,6 +1,6 @@
 # Reservatie met voorspelde vraag: resultaten
 
-Master-seed 42. Dev-dagen (rho kiezen): 16. Validatiedagen: 24. Criterium voor rho: gewogen dekking (1000/100/10/1) op de dev-dagen. Toegewezen betekent: verwachte aankomst voor de deadline. Responstijden zijn alleen over toegewezen incidenten. Voorspellers: block = historisch gemiddelde per 30 minuten, mlp = getrainde MLP, const = basiskans per skill, ones = p = 1 (vaste regel).
+Master-seed 42. Dev-dagen (rho kiezen): 16. Validatiedagen: 24. Criterium voor rho: gewogen dekking (1000/100/10/1) op de dev-dagen. Toegewezen betekent: verwachte aankomst voor de deadline. Responstijden zijn alleen over toegewezen incidenten. CSP-prioriteitsgewichten (Critical/High/Medium/Low): 1000/100/10/1. Voorspellers: block = historisch gemiddelde per 30 minuten, mlp = getrainde MLP, const = basiskans per skill, ones = p = 1 (vaste regel).
 
 ## Keuze van rho (dev-dagen)
 
