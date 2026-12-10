@@ -344,6 +344,52 @@ vergelijking de `rho`-keuze gebaseerd op gewogen dekking met de vaste maat
 1000/100/10/1; daardoor is die vergelijking geen volledig neutrale
 heroptimalisatie van alle beleidskeuzes voor elke nieuwe maat.
 
+## Diagnose met perfecte toekomstinformatie (alleen dev)
+
+Om te onderzoeken of beperkte voorspelnauwkeurigheid de reden is dat de MLP
+weinig invloed heeft, is een diagnostische oracle toegevoegd. Op elk
+planningsmoment geeft die per skill exact 1 als er in de volgende 900 seconden
+een High/Critical-incident met die skill in de volledige gegenereerde dag staat,
+anders 0. De oracle ziet dus bewust nog niet vrijgegeven incidenten. Dit is
+dataleakage met opzet, alleen om de bestaande reservatieregel te diagnosticeren;
+de oracle is geen operationeel model en wordt niet door `run.py` gebruikt. Net
+als bij de labels van de training bevat de afzonderlijk gegenereerde 12-uursdag
+geen rijen van een volgende dag; voor de laatste 15 minuten is de oracle dus
+exact ten opzichte van de aanwezige dagdata, niet ten opzichte van mogelijke
+incidenten na die daggrens.
+
+De proef vergeleek op alle 16 dev-dagen (seed 42, training-split dagen 80–95)
+de CSP-baseline en `mlp`, `ones` en `oracle` bij `rho` 1.000, 20.000 en
+300.000. De primaire score voor `rho`-keuze was gewogen dekking met
+prioriteitsgewichten 1000/100/10/1. Uitkomsten:
+
+| Beleid | Beste geteste rho | Gewogen dekking | Critical-dekking |
+|---|---:|---:|---:|
+| CSP-baseline | 0 | 0,3171 | 0,253 |
+| MLP | 300.000 | 0,3365 | 0,276 |
+| Ones (`p=1` voor elke skill) | 300.000 | 0,3402 | 0,280 |
+| Oracle | 20.000 | 0,3331 | 0,271 |
+
+Bij dezelfde `rho=1.000` was oracle praktisch gelijk aan `ones` (gewogen
+dekking 0,3215 versus 0,3216; Critical-dekking beide 0,260). Bij `rho=20.000`
+was oracle slechts iets hoger op gewogen dekking dan `ones` (0,3331 versus
+0,3322), met dezelfde Critical-dekking (0,271). Bij `rho=300.000` presteerde
+oracle juist slechter (gewogen dekking 0,3247 versus 0,3402; Critical-dekking
+0,261 versus 0,280). De vaste `ones`-regel was op deze dev-set dus niet slechter
+dan de oracle. Dat suggereert dat voor deze laatste-vrije-houder-regel de
+beperking niet simpelweg de voorspelfout van de MLP is; het effect van
+reserveren en de gekozen kostenafweging spelen ook een grote rol. Het bewijst
+niet dat voorspellingen nergens kunnen helpen: dit is één simulator, één set
+dev-dagen en een begrensd rooster van rho-waarden. De oracle is alleen een
+bovengrensdiagnose voor deze specifieke reservatieregel, niet voor alle
+mogelijke allocatiebeleid.
+
+Omdat de uitkomst op dev geen duidelijke oracle-winst laat zien, zijn er op
+basis van deze diagnose geen extra oracle-runs op validation of seeds gedaan.
+Het volledige rapport en de 160 opgeslagen dag-/beleid-combinaties staan in
+`reservation_package_v2/results/oracle_diagnostic/report.md` en
+`reservation_package_v2/results/oracle_diagnostic/results.jsonl`.
+
 ## Conclusie en aanbevolen vervolg
 
 De aanpak is inhoudelijk verdedigbaar voor een eerste experiment: er is een

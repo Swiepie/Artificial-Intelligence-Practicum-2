@@ -114,3 +114,32 @@ class OnesForecaster:
 
     def predict(self, now, released):
         return np.ones(len(self.skills))
+
+
+class OracleForecaster:
+    """Diagnostic upper bound that uses known future incidents for this day.
+
+    Never use this forecaster in normal simulation or evaluation: it deliberately
+    has access to unreleased incidents and is not a deployable predictor.
+    """
+
+    def __init__(self, full_day_incidents, skills, spec: DemandSpec | None = None):
+        self.incidents = tuple(full_day_incidents)
+        self.skills = tuple(skills)
+        self.spec = spec or DemandSpec()
+
+    def predict(self, now, released):
+        del released  # The diagnostic intentionally uses the full-day future.
+        urgent = set(self.spec.urgent)
+        probabilities = np.zeros(len(self.skills), dtype=np.float64)
+        skill_indices = {skill: index for index, skill in enumerate(self.skills)}
+        for incident in self.incidents:
+            if (
+                now < incident.timestamp <= now + self.spec.label_horizon
+                and incident.priority in urgent
+            ):
+                for skill in incident.skills:
+                    index = skill_indices.get(skill)
+                    if index is not None:
+                        probabilities[index] = 1.0
+        return probabilities

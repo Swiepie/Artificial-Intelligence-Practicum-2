@@ -108,6 +108,18 @@ voorspellen, en of die voorspellingen de CSP-uitkomsten beïnvloeden.
    wordt gebruikt, maar toont geen robuuste operationele winst aan.
    Details staan in
    [`reservation_package_v2/results/reservation_experiment/report.md`](reservation_package_v2/results/reservation_experiment/report.md).
+3. **Diagnostische oracle:** op dezelfde 16 dev-dagen testten we `mlp`, de
+   vaste controle `ones` (`p=1` per skill) en een oracle die bewust de volledige
+   toekomstige incidentdag ziet, bij `rho=1.000`, `20.000` en `300.000`.
+   Beste gewogen dekking was respectievelijk `0.3365`, `0.3402` en `0.3331`;
+   de CSP-baseline was `0.3171`. De perfecte dagvoorkennis versloeg de vaste
+   `ones`-regel dus niet op de gekozen dev-score. Dat wijst erop dat de
+   beperking niet alleen aan de MLP-voorspelfout ligt, maar is geen algemene
+   bovengrens voor andere allocatieregels. De oracle lekt opzettelijk toekomst
+   en is uitsluitend diagnostisch; hij wordt niet gebruikt in `run.py`.
+   Details: [`reservation_package_v2/results/oracle_diagnostic/report.md`](reservation_package_v2/results/oracle_diagnostic/report.md)
+   en de reproduceerbare opdracht staat in
+   [`reservation_package_v2/learning/README.md`](reservation_package_v2/learning/README.md).
 
 De eerste vergelijking stemde `rho` af op de dev-dagen (16 dagen) met de
 gewogen dekkingsmaat `1000/100/10/1`; daarna is die waarde vastgezet op
@@ -117,3 +129,7 @@ de opdracht-README. Beschouw dit daarom als aanvullende validatie, niet als
 een volledig onaangeraakte finale evaluatie. Voor een sterkere eindclaim moet
 je eerst alle instellingen vastzetten en daarna de baseline en MLP op dezelfde,
 ongebruikte `evaluation`-dagen draaien.
+
+De oracle-test is bewust alleen op dev uitgevoerd: er was geen duidelijke
+indicatie dat oracle de `ones`-controle verbetert. De toekomstziende oracle
+scores mogen niet worden gepresenteerd als operationele testresultaten.

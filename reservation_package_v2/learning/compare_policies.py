@@ -32,6 +32,7 @@ from input_data.incident import IncidentPriority
 PRIORITIES = ("Critical", "High", "Medium", "Low")
 WEIGHTS = {"Critical": 1000.0, "High": 100.0, "Medium": 10.0, "Low": 1.0}
 KINDS = ("block", "mlp", "const", "ones")
+ORACLE_KIND = "oracle"
 
 _CTX: dict = {}
 
@@ -65,8 +66,25 @@ def _run_task(task):
     source = GeneratorIncidentSource(seed=seed, split=split, day=day,
                                      demand_scale=_CTX["scale"])
     kwargs = {"priority_weights": _CTX["priority_weights"]}
-    if kind != "baseline":
-        kwargs = {"forecaster": _CTX["forecasters"][kind], "reservation_weight": rho}
+    if kind == ORACLE_KIND:
+        from Assignment_2.Assignment_2_Emergency_Response.incident_generator import (
+            generate_incidents,
+        )
+        from .demand_features import arrival_from_row
+        from .forecasters import OracleForecaster
+
+        rows = generate_incidents(
+            seed=seed, day=day, split=split, demand_scale=_CTX["scale"]
+        )
+        full_day = [arrival_from_row(row) for row in rows]
+        forecaster = OracleForecaster(
+            full_day,
+            _CTX["forecasters"]["mlp"].skills,
+            _CTX["forecasters"]["mlp"].spec,
+        )
+        kwargs.update(forecaster=forecaster, reservation_weight=rho)
+    elif kind != "baseline":
+        kwargs.update(forecaster=_CTX["forecasters"][kind], reservation_weight=rho)
     if _CTX["horizon"] is not None:
         kwargs["horizon"] = _CTX["horizon"]
     result = Simulator().run(_CTX["scenario"], source, **kwargs)
@@ -197,12 +215,29 @@ def main(argv=None):
     p.add_argument("--eval-seeds", type=int, nargs="*", default=list(range(1, 11)))
     p.add_argument("--eval-days", type=int, default=6, help="validatiedagen per extra seed")
     p.add_argument("--until", choices=["dev", "val", "seeds"], default="seeds")
+    p.add_argument(
+        "--oracle-diagnostic",
+        action="store_true",
+        help=(
+            "Run only dev diagnostics for mlp/ones/oracle at rho 1000, 20000, "
+            "and 300000; the oracle deliberately sees future incidents."
+        ),
+    )
     p.add_argument("--max-dev-days", type=int, default=None, help="alleen voor een proefrun")
     p.add_argument("--max-val-days", type=int, default=None, help="alleen voor een proefrun")
     p.add_argument("--horizon", type=float, default=None, help="alleen voor een proefrun")
     p.add_argument("--workers", type=int, default=1)
-    p.add_argument("--out", type=Path, default=Path("results/reservation_experiment"))
+    p.add_argument("--out", type=Path, default=None)
     args = p.parse_args(argv)
+
+    if args.oracle_diagnostic:
+        args.kinds = ["mlp", "ones", ORACLE_KIND]
+        args.rhos = [1000.0, 20000.0, 300000.0]
+        args.until = "dev"
+        if args.out is None:
+            args.out = Path("results/oracle_diagnostic")
+    elif args.out is None:
+        args.out = Path("results/reservation_experiment")
 
     from .demand_features import DemandSpec, load_roster, skills_of
     from .forecasters import BlockRateForecaster, ConstantRateForecaster, MLPForecaster
@@ -287,6 +322,15 @@ def write_report(args, done, dev_units, val_units, seed_units, chosen, variants)
          "mlp = getrainde MLP, const = basiskans per skill, ones = p = 1 (vaste regel).", "",
          "## Keuze van rho (dev-dagen)", "",
          "| Voorspeller | rho | gewogen dekking | Critical-dekking |", "|---|---|---|---|"]
+    if args.oracle_diagnostic:
+        L.insert(
+            1,
+            "DIAGNOSTISCHE ORACLE: gebruikt alle incidenten van de huidige dag, "
+            "inclusief nog niet vrijgegeven toekomstige incidenten. Dit is "
+            "uitsluitend een bovengrensdiagnose, geen geldige operationele voorspeller. "
+            "Het doelvenster is beperkt tot de gegenereerde 12-uursdag; voor de "
+            "laatste 15 minuten ontbreken incidenten uit een volgende dag.",
+        )
     base = aggregate(done, "baseline", 0.0, "training", dev_units)
     L.append(f"| geen (basislijn) | 0 | {weighted_coverage(base):.4f} | "
              f"{ratio(base['Critical'][0], base['Critical'][1]):.3f} |")
@@ -297,6 +341,26 @@ def write_report(args, done, dev_units, val_units, seed_units, chosen, variants)
             edge = " (rand van het rooster)" if r == chosen[kind] and r in (min(args.rhos), max(args.rhos)) else ""
             L.append(f"| {kind} | {r:g}{mark}{edge} | {weighted_coverage(s):.4f} | "
                      f"{ratio(s['Critical'][0], s['Critical'][1]):.3f} |")
+    if args.oracle_diagnostic:
+        L += [
+            "",
+            "## Vergelijking bij dezelfde rho (dev-dagen)",
+            "",
+            "| rho | Voorspeller | gewogen dekking | Critical-dekking |",
+            "|---:|---|---:|---:|",
+        ]
+        for rho in args.rhos:
+            for kind in ("mlp", "ones", ORACLE_KIND):
+                stats = aggregate(done, kind, rho, "training", dev_units)
+                L.append(
+                    f"| {rho:g} | {kind} | {weighted_coverage(stats):.4f} | "
+                    f"{ratio(stats['Critical'][0], stats['Critical'][1]):.3f} |"
+                )
+        L += [
+            "",
+            "Oracle is only an upper bound for the existing last-free-holder "
+            "reservation rule. A gap does not bound all possible allocation policies.",
+        ]
     if args.until in ("val", "seeds") and val_units:
         L += ["", f"## Validatiedagen (seed {args.seed})", ""] + _variant_table(done, variants, val_units, "validation")
         L += ["", "### Gepaarde verschillen per dag, tegenover basislijn", ""] + _paired_table(done, variants, val_units, "validation")

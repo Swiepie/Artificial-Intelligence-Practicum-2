@@ -1,5 +1,6 @@
 """Tests voor de reservatiestraf, de CSP-integratie en de voorspellers."""
 
+import json
 from types import SimpleNamespace
 
 import numpy as np
@@ -204,6 +205,23 @@ def test_control_forecasters():
     assert OnesForecaster(("a", "b")).predict(5.0, []).tolist() == [1.0, 1.0]
 
 
+def test_oracle_forecaster_returns_future_urgent_labels_only():
+    from reservation_package_v2.learning.demand_features import Arrival, DemandSpec
+    from reservation_package_v2.learning.forecasters import OracleForecaster
+
+    incidents = [
+        Arrival(100.0, "High", frozenset({"a"})),  # at now: excluded
+        Arrival(101.0, "High", frozenset({"a", "b"})),
+        Arrival(1000.0, "Critical", frozenset({"b"})),  # horizon endpoint: included
+        Arrival(1001.0, "Critical", frozenset({"a"})),  # outside horizon
+        Arrival(200.0, "Medium", frozenset({"a"})),  # not urgent
+    ]
+    forecaster = OracleForecaster(incidents, ("a", "b"), DemandSpec(label_horizon=900.0))
+
+    assert forecaster.predict(100.0, []).tolist() == [1.0, 1.0]
+    assert forecaster.predict(1001.0, []).tolist() == [0.0, 0.0]
+
+
 def test_old_results_without_seed_count_as_seed_42(tmp_path):
     import json
     from reservation_package_v2.learning.compare_policies import _load
@@ -245,3 +263,32 @@ def test_compare_policies_pipeline_smoke(tmp_path):
     n_first = len(lines)
     compare_main(argv)  # hervatten: er mag niets bijkomen
     assert len((tmp_path / "o" / "results.jsonl").read_text(encoding="utf-8").splitlines()) == n_first
+
+
+def test_oracle_diagnostic_is_dev_only_and_reported(tmp_path):
+    from reservation_package_v2.learning.compare_policies import main as compare_main
+    from reservation_package_v2.learning.train_demand import main as train_main
+
+    train_main(["--train-days", "4", "--dev-days", "1", "--val-days", "1", "--hidden", "4",
+                "--epochs", "2", "--out", str(tmp_path / "m"), "--report", str(tmp_path / "r.md")])
+    out = tmp_path / "oracle"
+    compare_main([
+        "--model-dir", str(tmp_path / "m"), "--out", str(out), "--train-days", "4",
+        "--dev-days", "1", "--val-days", "1", "--max-dev-days", "1",
+        "--oracle-diagnostic", "--horizon", "1500",
+    ])
+    rows = [
+        json.loads(line)
+        for line in (out / "results.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert {row["kind"] for row in rows} == {"baseline", "mlp", "ones", "oracle"}
+    assert {row["rho"] for row in rows if row["kind"] != "baseline"} == {
+        1000.0, 20000.0, 300000.0
+    }
+    assert all(row["split"] == "training" for row in rows)
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "DIAGNOSTISCHE ORACLE" in report
+    assert "Vergelijking bij dezelfde rho" in report
+    assert "Critical-dekking" in report
+    assert "Validatiedagen (" not in report
+    assert "Extra seeds" not in report
