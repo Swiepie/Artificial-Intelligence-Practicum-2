@@ -1,1 +1,0 @@
-{"skills": ["CPR", "Evacuation", "Fire suppression", "First aid", "Law enforcement", "Life support", "Medical emergency", "Pumping operations", "Rescue", "Security", "Traffic control"], "spec": {"day_length": 43200.0, "label_horizon": 900.0, "short_window": 300.0, "long_window": 900.0, "block_size": 1800.0, "step": 60.0, "urgent": ["High", "Critical"]}}

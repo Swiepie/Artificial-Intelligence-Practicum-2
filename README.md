@@ -1,5 +1,44 @@
 # Artificial-Intelligence-Practicum-2
 
+## Het demandmodel trainen
+
+Voer de training vanuit de repository-root uit in PowerShell. De opdracht
+genereert de synthetische dagen zelf, traint modellen met 16, 32 en 64 verborgen
+neuronen en kiest het model op basis van dev-log-loss. De standaardbackend is
+NumPy; voeg `--backend torch` toe om PyTorch te gebruiken.
+
+```powershell
+.\.venv\Scripts\python.exe -m deep_learning.learning.train_demand `
+  --seed 42 --train-days 96 --dev-days 16 --val-days 24 `
+  --hidden 16 32 64 `
+  --out deep_learning\models\demand_h900 `
+  --report deep_learning\results\demand_classifier.md
+```
+
+De opdracht schrijft de geselecteerde modelgewichten, configuratie en metrics
+naar `deep_learning\models\demand_h900` en het trainingsrapport naar
+`deep_learning\results\demand_classifier.md`. Als de uitvoermap al een model
+bevat, worden de bestanden daarin vervangen. Dit is dus ook de opdracht om het
+opgeslagen model opnieuw te trainen. Gebruik andere uitvoerpaden als je het
+bestaande model wilt behouden.
+
+## De deep-learningtests uitvoeren
+
+Voer vanuit de repository-root in PowerShell alle tests voor de
+deep-learningcomponent uit:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest deep_learning\tests -q
+```
+
+Dit test onder meer de vraagfeatures, trainingspipeline, reserveringslogica en
+integratie. Om alleen de test uit te voeren die PyTorch met NumPy vergelijkt
+(PyTorch moet daarvoor geïnstalleerd zijn):
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest deep_learning\tests\test_torch_parity.py -q
+```
+
 ## Een scenario uitvoeren met CSP en het vraagmodel
 
 Het startscript `run.py` voert een scenario uit met de CSP-simulator. Standaard
@@ -34,7 +73,7 @@ toewijzingen per prioriteit.
 
 ### Het getrainde model
 
-Model en preprocessing staan in `reservation_package_v2/models/demand_h900/`:
+Model en preprocessing staan in `deep_learning/models/demand_h900/`:
 
 - `model.npz`: de MLP-gewichten;
 - `config.json`: geselecteerde architectuur, features, normalisatie en
@@ -50,7 +89,7 @@ Je kunt de modelmap en `rho` aanpassen:
 ```powershell
 .\.venv\Scripts\python.exe run.py `
   "Assignment_2\Assignment_2_Emergency_Response\Quickstart\Scenario1" `
-  --model-dir reservation_package_v2\models\demand_h900 `
+  --model-dir deep_learning\models\demand_h900 `
   --rho 1000000
 ```
 
@@ -62,74 +101,74 @@ Om een baseline zonder de geleerde reserveringskosten te draaien:
   --no-demand-model
 ```
 
-## Het demandmodel opnieuw trainen
+## Code in `deep_learning`, per bestand
 
-De training genereert de synthetische dagen zelf. Voer dit uit vanuit de
-repository-root:
+De map bevat de aangepaste CSP-simulator en de vraagvoorspelling. De voorspeller
+schat vraag per skill; de CSP blijft verantwoordelijk voor de incident-
+respondertoewijzing.
 
-```powershell
-.\.venv\Scripts\python.exe -m reservation_package_v2.learning.train_demand `
-  --seed 42 --train-days 96 --dev-days 16 --val-days 24 `
-  --hidden 16 32 64 `
-  --out reservation_package_v2\models\demand_h900 `
-  --report reservation_package_v2\results\demand_classifier.md
-```
+### Simulator en CSP-integratie
 
-Dit schrijft een model, configuratie en metrics naar de map achter `--out`.
-Als die map al een model bevat, worden de modelbestanden vervangen. De
-uitgebreide trainings- en vergelijkingsinstructies staan in
-[`reservation_package_v2/learning/README.md`](reservation_package_v2/learning/README.md).
+- [`algorithms/simulation.py`](deep_learning/algorithms/simulation.py) voert de
+  tijdlus uit, geeft incidenten vrij wanneer ze bekend worden, roept de CSP aan
+  en stuurt uitsluitend al vrijgegeven incidenten naar de voorspeller.
+- [`algorithms/allocation.py`](deep_learning/algorithms/allocation.py) bouwt
+  haalbare incident-respondercombinaties en bevat de greedy- en CSP-allocators.
+  Het controleert onder meer vereiste skills, diensttijden en deadlines.
+- [`algorithms/reservation.py`](deep_learning/algorithms/reservation.py) rekent
+  de extra reserveringskost uit. Die beschermt een skill wanneer de responder
+  de laatste vrije, dienstdoende houder ervan is, gewogen met de voorspelde
+  kans op toekomstige vraag.
+- [`algorithms/__init__.py`](deep_learning/algorithms/__init__.py) markeert de
+  algoritmenmap als Python-package.
+- [`__init__.py`](deep_learning/__init__.py) markeert `deep_learning` als
+  importeerbare Python-package.
 
-## Hoe controleren we of het neurale netwerk werkt?
+### Vraagfeatures, modellen en training
 
-We controleren twee verschillende dingen: of de MLP incidentvraag kan
-voorspellen, en of die voorspellingen de CSP-uitkomsten beïnvloeden.
+- [`learning/demand_features.py`](deep_learning/learning/demand_features.py)
+  definieert de incident- en roostertypen, maakt invoerkenmerken en labels en
+  bouwt de trainingsdagen. De kenmerken gebruiken alleen informatie die op het
+  voorspeltijdstip beschikbaar is.
+- [`learning/numpy_mlp.py`](deep_learning/learning/numpy_mlp.py) implementeert
+  de MLP, sigmoid-uitvoer, binary cross-entropy, backpropagation en de
+  trainingslus met minibatches.
+- [`learning/torch_backend.py`](deep_learning/learning/torch_backend.py)
+  biedt de alternatieve PyTorch-trainingsbackend en zet de getrainde parameters
+  om naar het NumPy-modelformaat.
+- [`learning/train_demand.py`](deep_learning/learning/train_demand.py)
+  genereert de trainings-, dev- en validatiedagen, traint kandidaatmodellen,
+  kiest een model en schrijft de modelbestanden en trainingsrapportage.
+- [`learning/forecasters.py`](deep_learning/learning/forecasters.py) laadt het
+  opgeslagen MLP-model en biedt de runtime-interface voor MLP- en
+  controlevoorspellers. De oracle-variant is uitsluitend voor diagnostiek.
+- [`learning/baselines.py`](deep_learning/learning/baselines.py) bevat
+  eenvoudige constante en tijdsblokgemiddelde classificatiebaselines.
+- [`learning/metrics.py`](deep_learning/learning/metrics.py) berekent
+  log-loss, Brier-score, AUC en samenvattingen voor voorspellingen.
+- [`learning/compare_policies.py`](deep_learning/learning/compare_policies.py)
+  voert reproduceerbare CSP-vergelijkingen uit voor de baseline en
+  voorspellers, kiest optioneel `rho` op dev-data en schrijft de rapportage.
+- [`learning/__init__.py`](deep_learning/learning/__init__.py) markeert
+  `learning` als subpackage.
+- [`learning/README.md`](deep_learning/learning/README.md) beschrijft de
+  trainings-, vergelijkings- en diagnostische commando's.
 
-1. **Voorspellingskwaliteit:** op de validatiedagen vergelijken we de MLP met
-   een constante kans, een gemiddelde per tijdsblok en logistische regressie.
-   We bekijken log-loss en Brier-score (lager is beter) en AUC (hoger is
-   beter). In de huidige meting had `mlp_16` op validatie log-loss `0.4726`,
-   Brier `0.1543` en AUC `0.747`. Logistische regressie scoorde respectievelijk
-   `0.4733`, `0.1546` en `0.746`; het blokgemiddelde `0.4730`, `0.1545` en
-   `0.744`. De MLP voorspelt dus beter dan de constante controle, maar de
-   verbetering ten opzichte van de sterkere eenvoudige baselines is klein.
-   Details staan in
-   [`reservation_package_v2/results/demand_classifier.md`](reservation_package_v2/results/demand_classifier.md).
-2. **Effect in de CSP:** we voeren de CSP met en zonder reserveringskosten uit
-   op dezelfde incidentdagen en vergelijken de dekking per prioriteit. Op de
-   24 validation-dagen met seed 42 was de gewogen dekking `0.3195` met MLP
-   tegenover `0.3090` voor de CSP-baseline; Critical-dekking was `0.257`
-   tegenover `0.244`. Op de aanvullende 60 dagen (seeds 1–10, zes dagen per
-   seed; rho niet opnieuw gekozen) was het verschil veel kleiner: gewogen
-   dekking `0.3113` met MLP tegenover `0.3110` baseline en Critical-dekking
-   `0.250` tegenover `0.248`. De gepaarde tekentoetsen op die 60 dagen geven
-   geen duidelijk bewijs van een betrouwbaar verschil (respectievelijk
-   `p=0.699` en `p=0.480`). Het resultaat bevestigt dat de MLP in de CSP-loop
-   wordt gebruikt, maar toont geen robuuste operationele winst aan.
-   Details staan in
-   [`reservation_package_v2/results/reservation_experiment/report.md`](reservation_package_v2/results/reservation_experiment/report.md).
-3. **Diagnostische oracle:** op dezelfde 16 dev-dagen testten we `mlp`, de
-   vaste controle `ones` (`p=1` per skill) en een oracle die bewust de volledige
-   toekomstige incidentdag ziet, bij `rho=1.000`, `20.000` en `300.000`.
-   Beste gewogen dekking was respectievelijk `0.3365`, `0.3402` en `0.3331`;
-   de CSP-baseline was `0.3171`. De perfecte dagvoorkennis versloeg de vaste
-   `ones`-regel dus niet op de gekozen dev-score. Dat wijst erop dat de
-   beperking niet alleen aan de MLP-voorspelfout ligt, maar is geen algemene
-   bovengrens voor andere allocatieregels. De oracle lekt opzettelijk toekomst
-   en is uitsluitend diagnostisch; hij wordt niet gebruikt in `run.py`.
-   Details: [`reservation_package_v2/results/oracle_diagnostic/report.md`](reservation_package_v2/results/oracle_diagnostic/report.md)
-   en de reproduceerbare opdracht staat in
-   [`reservation_package_v2/learning/README.md`](reservation_package_v2/learning/README.md).
+### Opgeslagen model en tests
 
-De eerste vergelijking stemde `rho` af op de dev-dagen (16 dagen) met de
-gewogen dekkingsmaat `1000/100/10/1`; daarna is die waarde vastgezet op
-`1.000.000` voor validatie en de extra seeds. De extra-seed-proef gebruikte
-de `validation`-split met nieuwe seeds, niet de aparte `evaluation`-split uit
-de opdracht-README. Beschouw dit daarom als aanvullende validatie, niet als
-een volledig onaangeraakte finale evaluatie. Voor een sterkere eindclaim moet
-je eerst alle instellingen vastzetten en daarna de baseline en MLP op dezelfde,
-ongebruikte `evaluation`-dagen draaien.
-
-De oracle-test is bewust alleen op dev uitgevoerd: er was geen duidelijke
-indicatie dat oracle de `ones`-controle verbetert. De toekomstziende oracle
-scores mogen niet worden gepresenteerd als operationele testresultaten.
+- [`models/demand_h900/model.npz`](deep_learning/models/demand_h900/model.npz)
+  bevat de opgeslagen MLP-parameters.
+- [`models/demand_h900/config.json`](deep_learning/models/demand_h900/config.json)
+  beschrijft de gekozen architectuur, features, normalisatie en
+  trainingsinstellingen.
+- [`models/demand_h900/metrics.json`](deep_learning/models/demand_h900/metrics.json)
+  bevat de opgeslagen modelmetrics.
+- [`tests/test_demand_learning.py`](deep_learning/tests/test_demand_learning.py)
+  test features, labels, metrics en de NumPy-trainingspipeline.
+- [`tests/test_torch_parity.py`](deep_learning/tests/test_torch_parity.py)
+  test dat PyTorch en NumPy dezelfde modelberekeningen en trainingsstap geven.
+- [`tests/test_reservation.py`](deep_learning/tests/test_reservation.py)
+  test de CSP-reserveringskost, de voorspellerintegratie en de
+  vergelijkingspipeline.
+- [`tests/conftest.py`](deep_learning/tests/conftest.py) bevat gedeelde
+  fixtures voor de deep-learningtests.

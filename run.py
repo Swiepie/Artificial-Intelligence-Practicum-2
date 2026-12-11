@@ -8,11 +8,11 @@ from algorithms.output import PlanWriter, StatisticsWriter
 from algorithms.independent_validator import IndependentPlanValidator
 from input_data.incident import IncidentPriority
 from input_data.scenario_loader import ScenarioLoader
-from reservation_package_v2.algorithms.simulation import Simulator
-from reservation_package_v2.learning.forecasters import MLPForecaster
+from deep_learning.algorithms.simulation import Simulator
+from deep_learning.learning.forecasters import MLPForecaster
 
 
-DEFAULT_MODEL_DIR = Path("reservation_package_v2/models/demand_h900")
+DEFAULT_MODEL_DIR = Path("deep_learning/models/demand_h900")
 DEFAULT_RESERVATION_WEIGHT = 1_000_000.0
 
 

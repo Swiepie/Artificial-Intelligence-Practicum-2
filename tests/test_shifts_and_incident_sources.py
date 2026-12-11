@@ -232,6 +232,67 @@ def test_two_skill_incident_is_assigned_only_to_responder_with_both_skills():
     assert assignments[0].responder.has_skills(incident.required_skills)
 
 
+def test_simulator_without_learning_enforces_skills_and_entire_shift(scenario1):
+    incapable = replace(
+        _responder(
+            "R1",
+            capabilities=("Rescue",),
+            shifts=((0, 30),),
+        ),
+        start_location="N4",
+    )
+    capable = replace(
+        _responder(
+            "R2",
+            capabilities=("Rescue", "First aid"),
+            shifts=((10, 20),),
+        ),
+        start_location="N4",
+    )
+    scenario = replace(
+        scenario1,
+        responders=(incapable, capable),
+        incidents=(
+            replace(
+                _incident(
+                    "I1",
+                    skills="Rescue;First aid",
+                    timestamp=6,
+                    deadline=25,
+                ),
+                location="N4",
+                time_required=6,
+            ),
+            replace(
+                _incident(
+                    "I2",
+                    skills="Rescue;First aid",
+                    timestamp=18,
+                    deadline=25,
+                ),
+                location="N4",
+                time_required=5,
+            ),
+        ),
+    )
+
+    result = Simulator().run(scenario, time_step=2, horizon=25)
+
+    assert [assignment.incident.incident_id for assignment in result.assignments] == [
+        "I1"
+    ]
+    assignment = result.assignments[0]
+    assert assignment.responder.responder_id == "R2"
+    assert assignment.responder.has_skills(assignment.incident.required_skills)
+    assert assignment.start_time == 10
+    assert assignment.completion_time == 16
+    assert assignment.responder.on_duty(assignment.start_time)
+    assert assignment.completion_time <= assignment.responder.shifts[0][1]
+    assert [incident.incident_id for incident in result.unassigned_incidents] == [
+        "I2"
+    ]
+
+
 def test_zero_skill_waste_penalty_keeps_old_fastest_responder_choice(monkeypatch):
     import algorithms.allocation as allocation_module
 

@@ -33,7 +33,7 @@ een **multi-label kansvoorspeller**:
 - De simulator gebruikt deze kansen als invoer voor de reserveringsstraf; er is
   geen classificatiedrempel die een kans omzet in alleen “ja” of “nee”.
 
-De opgeslagen configuratie (`reservation_package_v2/models/demand_h900/config.json`)
+De opgeslagen configuratie (`deep_learning/models/demand_h900/config.json`)
 laat zien dat het model is getraind met NumPy, seed 42, init-seed 0, learning
 rate 0,1, batchgrootte 256, weight decay 0,0001 en maximaal 80 epochs. De
 features worden genormaliseerd met gemiddelden en standaardafwijkingen uit
@@ -293,7 +293,7 @@ dagen aaneengesloten te genereren en alleen binnen dezelfde split te labelen.
 
 ## Wat zeggen de classifierresultaten?
 
-Resultaten uit `reservation_package_v2/results/demand_classifier.md`:
+Resultaten uit `deep_learning/results/demand_classifier.md`:
 
 | Model | Validatie log-loss | Validatie Brier | Validatie AUC |
 |---|---:|---:|---:|
@@ -317,7 +317,7 @@ is of robuust beter generaliseert.
 Voor de vergelijking is dezelfde getrainde MLP gebruikt met vaste
 reserveringsstraf `rho = 1.000.000`; de CSP-gewichten zijn gevarieerd. De
 samenvatting staat in
-`reservation_package_v2/results/priority_weight_sensitivity.md`. De drie
+`deep_learning/results/priority_weight_sensitivity.md`. De drie
 instellingen naast de oorspronkelijke gewichten zijn elk getest met twee
 validatiedagen voor seed 42 en twee dagen voor elk van seeds 1–10 (22
 seed-dag-eenheden). De `rho`-lijst bevatte alleen `1.000.000`, dus deze runs
@@ -387,8 +387,8 @@ mogelijke allocatiebeleid.
 Omdat de uitkomst op dev geen duidelijke oracle-winst laat zien, zijn er op
 basis van deze diagnose geen extra oracle-runs op validation of seeds gedaan.
 Het volledige rapport en de 160 opgeslagen dag-/beleid-combinaties staan in
-`reservation_package_v2/results/oracle_diagnostic/report.md` en
-`reservation_package_v2/results/oracle_diagnostic/results.jsonl`.
+`deep_learning/results/oracle_diagnostic/report.md` en
+`deep_learning/results/oracle_diagnostic/results.jsonl`.
 
 ## Conclusie en aanbevolen vervolg
 
